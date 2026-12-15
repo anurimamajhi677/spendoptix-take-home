@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Making ad inventory data trustworthy</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 9.4pt; line-height: 1.3; color: #1a1a1a; margin: 0; }
+  h1 { font-size: 14.5pt; margin: 0 0 1px; }
+  .sub { color: #555; font-size: 8.8pt; margin-bottom: 7px; }
+  h2 { font-size: 11pt; margin: 9px 0 3px; padding-bottom: 2px; border-bottom: 1.5px solid #1f4e79; color: #1f4e79; }
+  p { margin: 3px 0; }
+  ol, ul { margin: 2px 0 3px; padding-left: 17px; }
+  li { margin: 1px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 4px 0; font-size: 8.7pt; }
+  th, td { border: 1px solid #c9c9c9; padding: 2.5px 4px; vertical-align: top; text-align: left; }
+  th { background: #eef3f8; }
+  .tldr { background: #f4f7fa; border-left: 3px solid #1f4e79; padding: 5px 8px; margin: 4px 0 2px; }
+  code { font-family: Menlo, monospace; font-size: 8.2pt; }
+  .small { font-size: 8.4pt; color: #444; }
+  .pb { break-before: page; }
+</style></head>
+<body>
+<h1>Making ad inventory data trustworthy for a media planner</h1>
+<div class="sub">Junior PM take-home · Anurima Majhi · Files: <code>data/</code> (cleaned CSVs), <code>scripts/</code> (audit, dedupe, search, ads.txt checks), <code>evidence/</code> (fetched ads.txt / sellers.json)</div>
+
+<div class="tldr"><b>Summary.</b> I found ~35 issues in the 16 rows and the audience split. Three rows can't be bought at all. Three of the strongest Hindi news sites carry the wrong language, so a "Hindi" search misses them. Nine floors look like a default ₹60, and four publishers appear more than once, which double-counts reach. Public sources (ads.txt, sellers.json, Netflix's own ad FAQ) confirm the fixes. My proposal is that every row carries a <b>status</b> and a <b>confidence badge</b>, and only <b>verified</b> rows reach a planner by default.</div>
+
+<h2>1. The problems, and the top 5 by harm</h2>
+<table>
+<tr><th style="width:3%">#</th><th style="width:40%">Issue (rows)</th><th>Why it hurts a planner or a campaign</th></tr>
+<tr><td>1</td><td><b>Inventory that can't be bought:</b> facebook.com (3), whatsapp.com (4), Netflix CTV (5)</td><td>The deal never activates in DV360, and the planner stops trusting the whole catalogue. These rows add <b>390M of reach that doesn't exist</b>. Meta is a walled garden, whatsapp.com carries no ads, and Netflix has no ad plan in India.</td></tr>
+<tr><td>2</td><td><b>Wrong languages:</b> bhaskar.com "Marathi" (6), Zee News "Punjabi" (8), ndtv.in "English" (10). Plus "Multilingual" (14) and a cut-off "+ Hindi" (13)</td><td>Language is the main way regional inventory gets targeted. A Hindi search misses all three sites, or a Hindi creative is shown to readers of the wrong language. It's also the kind of mistake a planner spots instantly.</td></tr>
+<tr><td>3</td><td><b>Duplicates with no shared ID:</b> NDTV ×3, JioHotstar ×2, Bhaskar ×2, Way2News ×2 (12/13 is the same app under two names)</td><td>Adding reach double-counts people (JioHotstar 460M, NDTV 75M). Frequency caps break, and the same inventory can be bought twice through two deals.</td></tr>
+<tr><td>4</td><td><b>Floors and reach that look made up:</b> ₹60 on 9 of 16 rows. 10 of 16 reach values are exact multiples of 4.5. Reach has no definition, source or date</td><td>Budgets, forecasts and the "floor under ₹100" filter all depend on these numbers. If ₹60 is a placeholder, every filter based on floor price returns the wrong results.</td></tr>
+<tr><td>5</td><td><b>Audience split (tv9hindi.com):</b> income shares add up to <b>101%</b>. Income bands don't say monthly or yearly. Gender, age and income are only given separately. No source, no state split. tv9hindi.com isn't in the export</td><td>Demographic targeting is what planners pay a premium for. A visible arithmetic error makes every percentage in the console look suspect, and "women 25–34" can only be guessed (38% × 26% ≈ 9.9%, assuming independence).</td></tr>
+</table>
+<p class="small"><b>Other issues:</b> <code>platform</code> and <code>environment</code> mix device, channel and content ("Mobile OTT" for a news app). <code>site_or_app</code> mixes domains, brand names and store titles, so nothing can be matched to ads.txt. Roblox (under-18 audience, DPDP Act risk) and sarkariresult.com (possibly made-for-advertising) don't fit "premium". Fields a planner needs are missing: state, seller path, deal ID, formats, last-updated date.</p>
+<p><b>Cleaned file</b> (<code>data/inventory_clean.csv</code>): 15 properties (Way2News merged), and <b>no row silently deleted</b>. Each row has a status: Verified / Ready-verify / Hold / Exclude. New columns: <code>property_id</code>, <code>publisher_group</code> for deduping, and separate <code>channel</code> / <code>device</code> / <code>content_category</code> in place of the mixed platform field. Languages are separated with "|", there are flags on reach and floor, and each row lists the issues found and the changes made. <b>Assumptions:</b>
+(a) Reach and floors are flagged, not changed: replacing a number without a better source would be worse than flagging it.
+(b) Reach is never added up within a publisher group.
+(c) For Way2News I kept the higher reach (13.5M) and flagged the conflict.
+(d) Income shares are normalised ÷101 for display only; the real fix is at the source.
+(e) Audience shares are read as % of the row's reach.</p>
+
+<h2>2. Verifying three rows against public sources</h2>
+<table>
+<tr><th style="width:12%">Row</th><th style="width:11%">Sold programmatically?</th><th style="width:37%">Through which sellers (publisher's own accounts)</th><th>What the row gets wrong</th></tr>
+<tr><td>6 · bhaskar.com</td><td><b>Yes</b></td><td>Google AdX <code>pub-3985955077200088</code> and <code>pub-6939370777058488</code> ("D B Corp Ltd – Digital", domain bhaskar.com). PubMatic <code>69363</code> (D B Corp).</td><td>Language: the site declares <code>lang="hi"</code> and its title is "Hindi News… Dainik Bhaskar", so it's <b>Hindi, not Marathi</b>. Same publisher as the Dainik Bhaskar app (row 7).</td></tr>
+<tr><td>10 · ndtv.in</td><td><b>Yes</b></td><td>NDTV Convergence on Google AdX (4 IDs), PubMatic <code>162091</code> / <code>158451</code>, and Index <code>199221</code> / <code>195207</code>.</td><td><b>Hindi, not English</b>: the site describes itself as "NDTV India is a Hindi News Website". Its ads.txt says <code>OWNERDOMAIN=ndtv.com</code>, which proves it's the same owner as row 9.</td></tr>
+<tr><td>5 · Netflix CTV</td><td><b>No (India)</b></td><td>Netflix sells its own ads: <code>netflix.com/ads.txt</code> has a single line, <code>netflix.com, 1, DIRECT</code>. Deals are only 1:1 PMP or Programmatic Guaranteed with Netflix.</td><td>The row shouldn't exist. Netflix's Ads FAQ lists 12 ad markets and <b>India isn't one</b>. India's plans (₹149–649) include no ads plan. The 30M reach and ₹650 floor have no basis.</td></tr>
+</table>
+<p><b>What the supply chain shows:</b> both news sites list about 900 sellers in ads.txt (bhaskar.com: 927 lines from 160 ad systems). Many "DIRECT" lines belong to resale companies or unrelated firms, such as a Turkish game developer listed as DIRECT on ndtv.in. 5 of Bhaskar's and 7 of NDTV's DIRECT Google IDs don't exist in Google's sellers.json. No line for the deal curator appears in either file, which is fine if the curator builds deals on top of SSPs, but each deal should show its seller path.
+<b>Proposed "Verified" rule:</b> the publisher's own seller ID is in the SSP's sellers.json with a matching domain, <i>and</i> that ID is DIRECT in the property's ads.txt, <i>and</i> the language matches the site's <code>lang</code> tag or store listing.</p>
+
+<h2>3. Think like a PM: "Hindi news, mobile, Uttar Pradesh, women 25–34, floor under ₹100"</h2>
+<p><b>Why cleaning matters:</b> on the raw export this search misses bhaskar.com, ndtv.in and Zee News, three of the strongest matches, because of their wrong language tags.</p>
+<p><b>What the planner should see, in this order:</b></p>
+<ol>
+<li><b>The search as editable filter chips.</b> Filters the data can't support yet are greyed out and labelled. Today that's <i>UP</i> and <i>Women 25–34</i>.</li>
+<li><b>A summary line:</b> "3 publishers · est. UP women 25–34 reach X–Y M (deduplicated) · 2 verified".</li>
+<li><b>Results grouped by publisher</b>, with app and mobile web side by side and reach never added up.</li>
+<li><b>Ranking:</b> estimated target reach (reach × UP share × women 25–34 share) × data confidence, with effective price per target person as the tiebreaker. Each result shows a one-line "why it ranks here".</li>
+<li><b>Badges:</b> Verified seller path · Floor is a default value · Demographics modelled · Language confirmed.</li>
+<li><b>Near misses</b> below the results (Hindi as a secondary language, floor ₹100–120), so planners widen the brief knowingly instead of getting zero results.</li>
+<li><b>A supply-gap note:</b> UP's biggest Hindi brands (e.g. Amar Ujala, Dainik Jagran, Live Hindustan) aren't in the catalogue.</li>
+</ol>
+<p>With today's data the result is <b>Dainik Bhaskar (web + app) → NDTV India → Zee News</b>, with NDTV app, Way2News and Dailyhunt as near misses. It's ranked only by verification and reach, because no state-level or gender × age data exists yet.</p>
+<p><b>Data the console needs:</b> reach and impressions <b>by state</b> (from SSP / DV360 logs) · <b>gender × age (× state) together</b>, with source, sample, date and a 100% check · <b>deduplicated monthly unique users</b> per publisher group · canonical domain or app bundle ID and a verified language · a standard content taxonomy (IAB) · floors by deal and format plus recent clearing prices · seller path, deal ID and available impressions · "last verified" date and a confidence score on every field.</p>
+
+<h2>Bonus: tools (in <code>scripts/</code>, Python standard library only)</h2>
+<p><code>inventory_tool.py audit</code> raises 35 flags on the raw export, each with a reason (default floors, the ×4.5 pattern, unbuyable rows, invalid languages, duplicates, shares not adding to 100%). <code>dedupe</code> finds the 4 publisher clusters. <code>search</code> runs the query above: grouped by publisher, verified first, near misses shown, and a warning for filters it can't apply. <code>parse_adstxt.py</code> + <code>check_sellers.py</code> cross-check ads.txt DIRECT lines against sellers.json and produced the Section 2 findings. <b>Next:</b> check each site's language tag and store listing automatically, and dedupe on seller IDs and OWNERDOMAIN rather than names.</p>
+
+<h2>How I'd roll this out</h2>
+<ol>
+<li><b>Week 1: stop the bleeding.</b> Hide Exclude/Hold rows, fix the language tags, and show badges for "floor default" and "modelled reach".</li>
+<li><b>Month 1:</b> add a canonical property ID and publisher group, and run a nightly ads.txt / sellers.json check that sets the Verified status.</li>
+<li><b>Quarter:</b> state-level and gender × age data with sources and dates, plus measured deduplicated reach.</li>
+</ol>
+<p><b>Success metrics:</b> % of planner-visible rows that are Verified · searches with zero results · deals that fail to activate · reach discrepancy between the console and DV360 delivery.</p>
+
+<p class="small"><b>Where I used AI:</b> Claude (an AI assistant) helped me draft the issue log, check the arithmetic (sums, the ×4.5 pattern, ₹60 counts), fetch and parse ads.txt and sellers.json files, write the scripts, and edit this doc. I reviewed the outputs and the judgment calls, and the evidence files are included so every claim can be reproduced. Sources were checked on 13 Dec 2026.</p>
+</body></html>

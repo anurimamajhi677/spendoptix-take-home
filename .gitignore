@@ -1,0 +1,5 @@
+.DS_Store
+__pycache__/
+*.pyc
+# Google sellers.json is ~107 MB; download it from storage.googleapis.com/adx-rtb-dictionaries/sellers.json
+evidence/sj_storage.googleapis.com.json

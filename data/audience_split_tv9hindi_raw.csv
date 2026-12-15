@@ -1,0 +1,13 @@
+dimension,segment,share_pct
+gender,Male,62
+gender,Female,38
+age,18-24,18
+age,25-34,26
+age,35-44,24
+age,45-54,14
+age,55+,18
+household_income,"Premium (Rs 1,00,000+)",4
+household_income,"Upper-Middle (Rs 60,000-99,999)",12
+household_income,"Middle (Rs 30,000-59,999)",27
+household_income,"Lower-Middle (Rs 15,000-29,999)",33
+household_income,"Value (under Rs 15,000)",25
